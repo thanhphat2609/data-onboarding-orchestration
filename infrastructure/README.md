@@ -67,6 +67,20 @@ After a pull request from the Web UI is merged, run `git pull` in the Codespace:
 | `AIRFLOW_ADMIN_PASSWORD` | Airflow UI login `admin` |
 | `ADLS_ACCOUNT_KEY` | Access key of the lake's storage account. Same name and value as in data-onboarding-ingestion (one name for the lake key everywhere). Read by the dbt profile of the transformation DAGs; ingestion DAGs don't use it. Set once with `gh secret set ADLS_ACCOUNT_KEY`; to rotate, set it again and redeploy. Nothing is set by hand on the VM |
 
+### Failure alerts
+
+When a task fails (after its last retry), Airflow sends the DAG, the task, the first line of the error and a link to the log. Every channel is optional and on as soon as its **secrets** exist; use any combination. Add them in GitHub, then run Deploy.
+
+| Channel | Secrets | Where to get them |
+|---|---|---|
+| Slack | `ALERT_SLACK_WEBHOOK_URL` | [api.slack.com/apps](https://api.slack.com/apps) → Create New App → Incoming Webhooks → on → Add New Webhook to Workspace → choose the channel |
+| Teams | `ALERT_TEAMS_WEBHOOK_URL` | In Teams, the channel's **⋯** → Workflows → the template that posts to a channel when a webhook request is received → copy the URL |
+| Email | `ALERT_EMAIL_TO` (several: separate with commas), `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`; optional `SMTP_PORT` (587) and `ALERT_EMAIL_FROM` (default `SMTP_USER`) | Your mail provider. Gmail: host `smtp.gmail.com`, your address as user, and an [app password](https://myaccount.google.com/apppasswords) (needs 2-step verification), not your normal password |
+
+Anyone who has a webhook address can post to the channel, so treat it like a password. Mail addresses go in secrets too, because this repository is public and variables show in the logs. Set the variable `AIRFLOW_PUBLIC_URL` so the link opens your Airflow.
+
+Test every channel that is on, on VM 1 in `infrastructure/prod/vm1`: `docker compose exec airflow-scheduler python -m common.alerts`
+
 ### Variables
 
 | Name | Example | What it is |
@@ -74,6 +88,7 @@ After a pull request from the Web UI is merged, run `git pull` in the Codespace:
 | `PROD_DEPLOY_ENABLED` | `true` | Anything else (or unset) turns the Deploy workflow off; `false` while the VMs are stopped |
 | `PROD_REPO_DIR` | `/opt/data-onboarding-orchestration` | Where this repository is cloned on VM 1 |
 | `PROD_SSH_PORT` | `22` | SSH port (default `22`) |
+| `AIRFLOW_PUBLIC_URL` | `http://203.0.113.10:8080` | Optional; address of the Airflow UI for the links in alerts |
 | `INGESTION_REPO_DIR`, `TRANSFORMATION_REPO_DIR`, `METADATA_DB_HOST` | | Optional; empty = the default in the Compose file (`METADATA_DB_HOST` only with a PostgreSQL other than this stack's) |
 | `ADLS_STORAGE_ACCOUNT`, `LAKE_RAW_ROOT`, `LAKE_CURATED_ROOT` | | Optional; defaults `dataonboardingplatform`, `azure://raw/parquet`, `azure://transformation/dbt`. Use `azure://` paths: the account key does not work with `abfss://` |
 

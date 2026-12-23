@@ -43,6 +43,17 @@ x-airflow: &airflow
     CURL_CA_INFO: /etc/ssl/certs/ca-certificates.crt
     CURL_CA_PATH: /etc/ssl/certs
     FLINK_REST_URL: http://flink-jobmanager:8081
+    # Address of the Airflow UI as people open it, for the links in alerts.
+    AIRFLOW__API__BASE_URL: ${AIRFLOW_PUBLIC_URL:-http://localhost:8080}
+    # Failure alerts (dags/common/alerts.py): each channel is on when its values are set.
+    ALERT_SLACK_WEBHOOK_URL: ${ALERT_SLACK_WEBHOOK_URL:-}
+    ALERT_TEAMS_WEBHOOK_URL: ${ALERT_TEAMS_WEBHOOK_URL:-}
+    ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+    ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     PYTHONPATH: /opt/airflow/dags:/opt/ingestion/control-plane
     LANDING_BOOTSTRAP_SERVERS: redpanda:9092
   volumes:
