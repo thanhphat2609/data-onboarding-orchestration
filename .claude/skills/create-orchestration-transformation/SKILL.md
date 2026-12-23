@@ -45,7 +45,7 @@ In `../data-onboarding-transformation` (follow the existing `models/staging/shop
 
 | Layer | File | Rule |
 |---|---|---|
-| source | `models/staging/<system>/_<system>__sources.yml` | `external_location: read_parquet('{{ env_var("LAKE_RAW_ROOT", ".lake/raw/parquet") }}/<path>/{name}/*/part-*', hive_partitioning = true)`; list the real columns |
+| source | `models/staging/<system>/_<system>__sources.yml` | `external_location: read_parquet('{{ env_var("LAKE_RAW_ROOT", ".lake/raw/parquet") }}/<path>/{name}/*/part-*', hive_partitioning = true)`; list the real columns, each with its `data_type` (CI makes sample data from them) |
 | stg | `stg_<system>__<table>.sql` | view; cast types, `lower(trim())` text keys, one row per key per `ingest_date` (`qualify row_number()`) |
 | int | `int_<system>__<table>_current.sql` | view; `{{ latest_snapshot(ref('stg_...')) }}`, derive the columns the mart needs |
 | mart | `models/marts/<system>/<mart>.sql` | external Parquet (set in `dbt_project.yml`); one aggregate |
@@ -66,7 +66,8 @@ tags: [<system>]
 
 ## 4. Verify before any PR
 
-In the transformation repo (`.venv` with `requirements.txt`; load `.env`; for a first run keep curated local):
+In the transformation repo, first on sample data, as CI does: `python scripts/sample_lake.py && dbt build`. Then on the
+real landing (`.venv` with `requirements.txt`; load `.env`; for a first run keep curated local):
 
 ```bash
 set -a; . ./.env; set +a
