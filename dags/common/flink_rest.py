@@ -1,9 +1,9 @@
-"""The Flink JobManager's REST API, and how a run is handed to it (ingestion ADR-0010).
+"""The Flink JobManager's REST API: the only thing an ingestion DAG talks to (ingestion ADR-0010, ADR-0020).
 
-``submit_run`` uploads the flink-python jar once and runs ``PythonDriver`` on the runner of data-onboarding-ingestion,
-which is mounted on the JobManager together with the merged ``pipelines/``. ``wait_for_job`` follows the job until it
-ends. ``INGESTION_SUBMIT_MODE=smoke`` runs Flink's WordCount example instead, to test the wiring only. No Airflow
-import.
+Reading the source, counting it, writing the lake and publishing are the work of data-onboarding-ingestion's runner,
+which is mounted on the JobManager together with the merged ``pipelines/``. This module starts it (``submit_load``,
+``submit_publish``: the flink-python jar's ``PythonDriver``), follows its job and reads the two row counts from it. No
+Airflow import.
 """
 
 from __future__ import annotations
@@ -22,44 +22,28 @@ log = logging.getLogger(__name__)
 
 FLINK_REST_URL = os.environ.get("FLINK_REST_URL", "http://flink-jobmanager:8081")
 FLINK_TERMINAL_STATES = {"FINISHED", "FAILED", "CANCELED"}
-# Example JAR shipped with the Flink image; shared with Airflow through a volume.
-SMOKE_JAR = Path(os.environ.get("FLINK_SMOKE_JAR", "/opt/flink-examples/streaming/WordCount.jar"))
-# The runner: flink-python's PythonDriver runs main.py on the JobManager. The jar is copied to the shared examples
-# volume by the ingestion stack; the runner and the merged pipelines/ are mounted on the JobManager.
-SUBMIT_MODE = os.environ.get("INGESTION_SUBMIT_MODE", "runner")
+# flink-python's PythonDriver runs main.py on the JobManager. The jar is copied to the shared volume by the ingestion
+# stack; the runner and the merged pipelines/ are mounted on the JobManager.
 PYTHON_JAR = Path(os.environ.get("FLINK_PYTHON_JAR", "/opt/flink-examples/flink-python.jar"))
 PYTHON_DRIVER = "org.apache.flink.client.python.PythonDriver"
 RUNNER_MAIN = os.environ.get("FLINK_RUNNER_MAIN", "/opt/runner/main.py")
 FLINK_PIPELINES_DIR = os.environ.get("FLINK_PIPELINES_DIR", "/opt/ingestion/pipelines")
-# "final": the runner writes the table path and replaces the ingest_date partition (no publish step exists yet).
-# "staging": _staging/<run_id>/, for when the Phase 5 publisher moves it (ingestion ADR-0004).
-RUNNER_TARGET = os.environ.get("INGESTION_RUNNER_TARGET", "final")
+# The runner counts the source before it answers and gives up after 600 s (COUNT_TIMEOUT_S in its jdbc_meta.py).
+SUBMIT_TIMEOUT_S = 900
 
 
-def flink_request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+def flink_request(method: str, path: str, timeout: int = 30, **kwargs: Any) -> dict[str, Any]:
     """One call to the Flink JobManager's REST API; the JSON answer, or an empty dict."""
-    response = requests.request(method, f"{FLINK_REST_URL}{path}", timeout=30, **kwargs)
+    response = requests.request(method, f"{FLINK_REST_URL}{path}", timeout=timeout, **kwargs)
     if not response.ok:
         # Flink's answer says why (for example the Python error of a runner that failed to start); keep it.
         raise RuntimeError(f"Flink {method} {path}: {response.status_code} {response.text[:1500]}")
     return response.json() if response.content else {}
 
 
-def runner_arguments(job_file: str, run_id: str, ingest_date: str) -> list[str]:
-    """Command line of the runner as PythonDriver takes it; ``--no-wait`` because the task ``wait`` polls the job."""
-    return [
-        "-py",
-        RUNNER_MAIN,
-        "--job",
-        f"{FLINK_PIPELINES_DIR}/jobs/{job_file}",
-        "--run-id",
-        re.sub(r"[^A-Za-z0-9_.-]", "_", run_id),
-        "--ingest-date",
-        ingest_date,
-        "--target",
-        RUNNER_TARGET,
-        "--no-wait",
-    ]
+def attempt_id(run_id: str, attempt: int) -> str:
+    """The runner's run id: the DAG run and the try of ``submit``, so a repeated task never reuses a staging folder."""
+    return f"{re.sub(r'[^A-Za-z0-9_.-]', '_', run_id)}-try{attempt}"
 
 
 def upload_jar(jar: Path) -> str:
@@ -74,24 +58,28 @@ def upload_jar(jar: Path) -> str:
     return result["filename"].rsplit("/", 1)[-1]
 
 
-def submit_run(job_file: str, run_id: str, ingest_date: str, parallelism: int) -> str:
-    """Starts the Flink job of one run (the runner, or the smoke job) and returns its id."""
-    if SUBMIT_MODE == "smoke":
-        jar_id = upload_jar(SMOKE_JAR)
-        body: dict[str, Any] = {"parallelism": parallelism, "programArgsList": []}
-    else:
-        jar_id = upload_jar(PYTHON_JAR)
-        body = {
-            "entryClass": PYTHON_DRIVER,
-            "programArgsList": runner_arguments(job_file, run_id, ingest_date),
-            "parallelism": parallelism,
-        }
-    result = flink_request("POST", f"/jars/{jar_id}/run", json=body)
-    log.info("Submitted Flink job %s (ingest_date %s)", result["jobid"], ingest_date)
+def _start_runner(job_file: str, run_id: str, ingest_date: str, options: list[str], parallelism: int) -> str:
+    """Runs the runner on the JobManager until it has submitted its Flink job; returns that job's id."""
+    arguments = ["-py", RUNNER_MAIN, "--job", f"{FLINK_PIPELINES_DIR}/jobs/{job_file}"]
+    arguments += ["--run-id", run_id, "--ingest-date", ingest_date, *options]
+    body = {"entryClass": PYTHON_DRIVER, "programArgsList": arguments, "parallelism": parallelism}
+    result = flink_request("POST", f"/jars/{upload_jar(PYTHON_JAR)}/run", timeout=SUBMIT_TIMEOUT_S, json=body)
     return str(result["jobid"])
 
 
-def wait_for_job(flink_job_id: str, timeout: timedelta) -> str:
+def submit_load(job_file: str, run_id: str, ingest_date: str, parallelism: int) -> str:
+    """Starts the Flink job that copies the source to the run's staging folder; ``wait_for_job`` follows it."""
+    flink_job_id = _start_runner(job_file, run_id, ingest_date, ["--no-wait"], parallelism)
+    log.info("Submitted Flink job %s (run %s, ingest_date %s)", flink_job_id, run_id, ingest_date)
+    return flink_job_id
+
+
+def submit_publish(job_file: str, run_id: str, ingest_date: str, rows: int) -> None:
+    """Moves the run's staged partition to the table path. Done when this returns; safe to repeat."""
+    _start_runner(job_file, run_id, ingest_date, ["--publish-rows", str(rows)], 1)
+
+
+def wait_for_job(flink_job_id: str, timeout: timedelta) -> None:
     """Polls the JobManager until the job ends; cancels it after ``timeout`` (deferrable in Phase 5)."""
     deadline = time.monotonic() + timeout.total_seconds()
     while True:
@@ -105,4 +93,16 @@ def wait_for_job(flink_job_id: str, timeout: timedelta) -> str:
     if state != "FINISHED":
         raise RuntimeError(f"Flink job {flink_job_id} ended in state {state}")
     log.info("Flink job %s finished", flink_job_id)
-    return str(state)
+
+
+def row_counts(flink_job_id: str) -> tuple[int | None, int]:
+    """(rows the source had, rows the sink received) of a finished load; the first is None when the job skips it."""
+    settings = flink_request("GET", f"/jobs/{flink_job_id}/config")["execution-config"]["user-config"]
+    expected = settings.get("expected_rows")
+    sinks = [v for v in flink_request("GET", f"/jobs/{flink_job_id}")["vertices"] if "Sink:" in v["name"]]
+    if len(sinks) != 1 or not sinks[0]["metrics"]["read-records-complete"]:
+        raise RuntimeError(f"Flink job {flink_job_id} has no complete record count for its sink")
+    if sinks[0]["name"].startswith("Source:"):
+        # Source and sink in one task: Flink counts nothing and says 0 (ingestion ADR-0020).
+        raise RuntimeError(f"Flink job {flink_job_id} ran with operator chaining on, so it counted no records")
+    return (int(expected) if expected is not None else None), int(sinks[0]["metrics"]["read-records"])

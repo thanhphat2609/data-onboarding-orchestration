@@ -48,7 +48,3 @@ type_mapping:
   varbinary: BYTES
 
 unsupported_types: [sql_variant, hierarchyid, geography, geometry, xml, datetimeoffset]
-
-runtime_env:
-  SRC_USERNAME: "{{ username }}"
-  SRC_PASSWORD: "{{ password }}"

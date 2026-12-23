@@ -60,12 +60,11 @@ services:
       AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"
       AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL: "30"
       INGESTION_PROJECT_DIR: /opt/airflow/projects/ingestion
-      INGESTION_RUN_DIR: /opt/ingestion/runs
       TRANSFORMATION_PROJECT_DIR: /opt/airflow/projects/transformation
       TRANSFORMATION_JOBS_DIR: /opt/airflow/pipelines/transformations
       ADLS_STORAGE_ACCOUNT: ${ADLS_STORAGE_ACCOUNT:-dataonboardingplatform}
-      # Optional: read by the dbt profile (empty = the transformation DAGs can't reach the lake) and by the task
-      # `wait` to count a run's rows (empty = the run is reported without a count).
+      # Optional: read by the dbt profile (empty = the transformation DAGs can't reach the lake). Ingestion DAGs don't
+      # use it: Flink reads and writes the lake.
       ADLS_ACCOUNT_KEY: ${ADLS_ACCOUNT_KEY:-}
       LAKE_RAW_ROOT: ${LAKE_RAW_ROOT:-azure://raw/parquet}
       LAKE_CURATED_ROOT: ${LAKE_CURATED_ROOT:-azure://transformation/dbt}
@@ -77,7 +76,6 @@ services:
       CURL_CA_INFO: /etc/ssl/certs/ca-certificates.crt
       CURL_CA_PATH: /etc/ssl/certs
       FLINK_REST_URL: http://flink-jobmanager:8081
-      FLINK_SMOKE_JAR: /opt/flink-examples/streaming/WordCount.jar
       # dags/ for `common`; the control plane library for the fetch task of API jobs (ingestion ADR-0015).
       PYTHONPATH: /opt/airflow/dags:/opt/ingestion/control-plane
       LANDING_BOOTSTRAP_SERVERS: redpanda:9092
@@ -99,9 +97,7 @@ services:
       # From the data-onboarding-ingestion checkout (ADR-0002).
       - ${INGESTION_REPO_DIR:-../../../data-onboarding-ingestion}/code/templates:/opt/airflow/projects/ingestion/templates:ro
       - ${INGESTION_REPO_DIR:-../../../data-onboarding-ingestion}/code/control-plane/src:/opt/ingestion/control-plane:ro
-      # Resolved job specs for the Flink JobManager (ingestion ADR-0007).
-      - ${INGESTION_REPO_DIR:-../../../data-onboarding-ingestion}/infrastructure/non-prod/data/runs:/opt/ingestion/runs
-      # Flink example JARs for the Phase 1 smoke job (filled by the JobManager image).
+      # flink-python.jar, which `submit` uploads (put there by the ingestion stack).
       - flink-examples:/opt/flink-examples:ro
       # dbt project of data-onboarding-transformation (ADR-0004) and the DuckDB file dbt writes.
       - ${TRANSFORMATION_REPO_DIR:-../../../data-onboarding-transformation}:/opt/airflow/projects/transformation:ro
