@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from airflow.sdk import DAG, Param, get_current_context, task
+from common.alerts import notify_failure
 from common.assets import transformation_asset
 from common.duration import parse_duration
 from common.platform import START_DATE
@@ -111,7 +112,12 @@ def build_dag(tf: TransformationFile) -> DAG:
         tags=sorted(tags),
         doc_md=_doc_md(tf),
         params={"full_refresh": Param(bool(job.get("full_refresh", False)), type="boolean")},
-        default_args={"owner": job["owner"], "pool": DBT_POOL, "retries": 0},
+        default_args={
+            "owner": job["owner"],
+            "pool": DBT_POOL,
+            "retries": 0,
+            "on_failure_callback": notify_failure,
+        },
     ) as dag:
 
         @task

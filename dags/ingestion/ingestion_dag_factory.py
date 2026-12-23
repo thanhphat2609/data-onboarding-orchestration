@@ -24,6 +24,7 @@ from typing import Any
 
 import pendulum
 from airflow.sdk import DAG, Param, get_current_context, task
+from common.alerts import notify_failure
 from common.assets import ingestion_asset
 from common.duration import parse_duration
 from common.flink_rest import attempt_id, row_counts, submit_load, submit_publish, wait_for_job
@@ -107,7 +108,12 @@ def build_dag(jf: JobFile) -> DAG:
                 description="Partition to load (YYYY-MM-DD). Empty: the run's logical date. Past dates backfill.",
             )
         },
-        default_args={"owner": job["owner"], "pool": f"conn__{job['connection']}", "retries": 0},
+        default_args={
+            "owner": job["owner"],
+            "pool": f"conn__{job['connection']}",
+            "retries": 0,
+            "on_failure_callback": notify_failure,
+        },
     ) as dag:
 
         @task
