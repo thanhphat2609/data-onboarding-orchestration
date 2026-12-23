@@ -25,7 +25,7 @@
         "run_window": {
           "type": "string",
           "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$",
-          "description": "Allowed local time window, for example 19:00-06:00"
+          "description": "Not applied yet. Allowed local time window, for example 19:00-06:00"
         }
       }
     },

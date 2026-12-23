@@ -15,10 +15,9 @@ connection_params:
   sslmode:  { type: enum, values: [disable, prefer, require, verify-ca, verify-full], default: prefer, description: "require or stricter for servers outside the platform network (Azure needs require)" }
 
 read_params:
-  fetch_size:       { type: int, default: 10000, min: 100, max: 100000 }
-  partition_column: { type: string, description: "Numeric or date output column used to split the read" }
-  partition_num:    { type: int, default: 4, min: 1, max: 32 }
-  snapshot_column:  { type: string, description: "Adds <column> <= run_ts" }
+  fetch_size:       { type: int, default: 10000, min: 100, max: 100000, description: "Rows per round trip to the database" }
+  partition_column: { type: string, description: "Numeric or date column, without NULLs, used to split the read" }
+  partition_num:    { type: int, default: 4, min: 1, max: 32, description: "Ranges read at the same time, one database connection each; needs a partition column" }
 
 # The runner always sets scan.auto-commit=false: the driver only streams with a fetch size outside auto-commit.
 preflight:

@@ -12,7 +12,7 @@ params:
   container:           { type: string, default: raw }
   path:                { type: string, required: true, description: "<system>/<schema>/<table>" }
   compression:         { type: enum, values: [snappy, zstd], default: snappy }
-  target_file_size_mb: { type: int, default: 256, min: 16, max: 1024 }
+  target_file_size_mb: { type: int, default: 256, min: 16, max: 1024, description: "Not applied yet: Flink writes one file per parallel task" }
 
 partition_by: [ingest_date]
 publish: rename_partition
