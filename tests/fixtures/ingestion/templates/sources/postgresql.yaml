@@ -47,7 +47,3 @@ type_mapping:
   bytea: BYTES
 
 unsupported_types: [interval, money, point, line, polygon, circle, inet, cidr, tsvector, xml, "ARRAY"]
-
-runtime_env:
-  SRC_USERNAME: "{{ username }}"
-  SRC_PASSWORD: "{{ password }}"

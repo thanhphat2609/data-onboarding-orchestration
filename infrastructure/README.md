@@ -45,7 +45,7 @@ Airflow runs on VM 1 next to the ingestion stack. **Prototype:** it has run end 
 
 **Deploy:** Actions → Deploy → Run workflow. It needs a green CI run for the commit (right after a merge, wait for CI on `main` to finish), writes `vm1/.env` from the secrets and variables below, then checks out the commit, builds and starts. `deploy.sh` creates the Docker network `data-platform` if it is missing.
 
-**What a run needs from the ingestion stack:** the volumes `ingestion-runs` and `ingestion-flink-examples` (the latter holds `flink-python.jar`, which `submit` uploads), a healthy JobManager that mounts the runner and this repository's `pipelines/`, and, for the sources, the firewall ports of [ingestion's prod README](https://github.com/thanhphat2609/data-onboarding-ingestion/blob/main/infrastructure/prod/README.md#vm-setup-once-per-vm).
+**What a run needs from the ingestion stack:** the volume `ingestion-flink-examples` (it holds `flink-python.jar`, which `submit` uploads), a healthy JobManager that mounts the runner and this repository's `pipelines/`, and, for the sources, the firewall ports of [ingestion's prod README](https://github.com/thanhphat2609/data-onboarding-ingestion/blob/main/infrastructure/prod/README.md#vm-setup-once-per-vm).
 
 **Job and connection files** (`pipelines/`, merged from the Web UI's pull requests, [ADR-0003](../docs/adr/0003-pipelines-live-here.md)) need no click: when CI is green on a push to `main` that changed only `pipelines/`, the Deploy workflow checks the commit out on VM 1 without a rebuild, and Airflow picks the files and pools up by itself. A push that changed anything else waits for a manual Deploy.
 
@@ -65,7 +65,7 @@ After a pull request from the Web UI is merged, run `git pull` in the Codespace:
 | `AIRFLOW_FERNET_KEY` | `python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. Keep it: Airflow can't decrypt stored connections without it |
 | `AIRFLOW_JWT_SECRET` | `openssl rand -hex 32` |
 | `AIRFLOW_ADMIN_PASSWORD` | Airflow UI login `admin` |
-| `ADLS_ACCOUNT_KEY` | Access key of the lake's storage account. Same name and value as in data-onboarding-ingestion (one name for the lake key everywhere). Read by the dbt profile of the transformation DAGs, and by the task `wait` on the scheduler to count a run's rows from the Parquet footers (without it a run is reported as `row count unavailable`). Set once with `gh secret set ADLS_ACCOUNT_KEY`; to rotate, set it again and redeploy. Nothing is set by hand on the VM |
+| `ADLS_ACCOUNT_KEY` | Access key of the lake's storage account. Same name and value as in data-onboarding-ingestion (one name for the lake key everywhere). Read by the dbt profile of the transformation DAGs; ingestion DAGs don't use it. Set once with `gh secret set ADLS_ACCOUNT_KEY`; to rotate, set it again and redeploy. Nothing is set by hand on the VM |
 
 ### Variables
 

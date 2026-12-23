@@ -27,12 +27,11 @@ x-airflow: &airflow
     AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"
     AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL: "30"
     INGESTION_PROJECT_DIR: /opt/airflow/projects/ingestion
-    INGESTION_RUN_DIR: /opt/ingestion/runs
     TRANSFORMATION_PROJECT_DIR: /opt/airflow/projects/transformation
     TRANSFORMATION_JOBS_DIR: /opt/airflow/pipelines/transformations
     ADLS_STORAGE_ACCOUNT: ${ADLS_STORAGE_ACCOUNT:-dataonboardingplatform}
-    # GitHub secret. Read by the dbt profile (infrastructure/docker/airflow/dbt/profiles.yml) and, on the scheduler,
-    # by the task `wait` to count a run's rows in the lake.
+    # GitHub secret. Read by the dbt profile (infrastructure/docker/airflow/dbt/profiles.yml) only: in ingestion DAGs
+    # Flink reads and writes the lake.
     ADLS_ACCOUNT_KEY: ${ADLS_ACCOUNT_KEY:?}
     LAKE_RAW_ROOT: ${LAKE_RAW_ROOT:-azure://raw/parquet}
     LAKE_CURATED_ROOT: ${LAKE_CURATED_ROOT:-azure://transformation/dbt}
@@ -44,7 +43,6 @@ x-airflow: &airflow
     CURL_CA_INFO: /etc/ssl/certs/ca-certificates.crt
     CURL_CA_PATH: /etc/ssl/certs
     FLINK_REST_URL: http://flink-jobmanager:8081
-    FLINK_SMOKE_JAR: /opt/flink-examples/streaming/WordCount.jar
     PYTHONPATH: /opt/airflow/dags:/opt/ingestion/control-plane
     LANDING_BOOTSTRAP_SERVERS: redpanda:9092
   volumes:
@@ -59,7 +57,6 @@ x-airflow: &airflow
     # From the data-onboarding-ingestion checkout next to this repository (ADR-0002).
     - ${INGESTION_REPO_DIR:-../../../../data-onboarding-ingestion}/code/templates:/opt/airflow/projects/ingestion/templates:ro
     - ${INGESTION_REPO_DIR:-../../../../data-onboarding-ingestion}/code/control-plane/src:/opt/ingestion/control-plane:ro
-    - runs:/opt/ingestion/runs
     - flink-examples:/opt/flink-examples:ro
     # dbt project of data-onboarding-transformation (ADR-0004) and the DuckDB file dbt writes. DuckDB has one writer:
     # only the scheduler's task runs touch the file, serialised by the pool dbt_duckdb.
@@ -169,9 +166,6 @@ volumes:
   airflow-logs:
   dbt-duckdb:
   # Created by the data-onboarding-ingestion stack, so it deploys first.
-  runs:
-    name: ingestion-runs
-    external: true
   flink-examples:
     name: ingestion-flink-examples
     external: true

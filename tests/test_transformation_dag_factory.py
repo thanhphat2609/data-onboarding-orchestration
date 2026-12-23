@@ -42,7 +42,7 @@ def test_dbt_build_publishes_the_transformation_asset(transformation_factory: An
 
 def test_ingestion_dag_publishes_its_asset_in_the_last_task(factory: Any) -> None:
     dag = getattr(factory, "ingest__sales-orders-daily")
-    assert dag.task_kwargs["wait"]["outlets"] == ["asset:ingest__sales-orders-daily"]
+    assert dag.task_kwargs["publish"]["outlets"] == ["asset:ingest__sales-orders-daily"]
 
 
 def test_dbt_script_runs_on_a_scratch_copy(transformation_factory: Any) -> None:

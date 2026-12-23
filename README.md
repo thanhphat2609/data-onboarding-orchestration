@@ -17,7 +17,7 @@ dags/
   ingestion/         DAG factory: every pipelines/jobs/<name>.yaml of this repo -> DAG ingest__<name>
   transformation/    one DAG per pipelines/transformations/*.yaml; scheduled on the table Assets ingestion publishes
   common/            what the factories share: reading the job and transformation files, the Flink REST client
-                     (runner start and wait), assets, durations, platform settings; plain Python where possible
+                     (runner start, wait, row counts), assets, durations, platform settings; plain Python where possible
 scripts/             pools conn__<name> from the connection files
 tests/               offline tests; fixtures/ingestion/ stands in for the ingestion repo
 infrastructure/      Airflow image, non-prod and prod Compose files, deploy (infrastructure/README.md)

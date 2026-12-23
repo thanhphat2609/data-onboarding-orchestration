@@ -52,7 +52,3 @@ type_mapping:
   blob: BYTES
 
 unsupported_types: [geometry, point, linestring, polygon, set, "bit(n>1)"]
-
-runtime_env:
-  SRC_USERNAME: "{{ username }}"
-  SRC_PASSWORD: "{{ password }}"

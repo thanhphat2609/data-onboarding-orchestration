@@ -2,6 +2,7 @@
 
 - Status: Accepted (prototype)
 - Date: 2026-11-06
+- Amended by: ingestion [ADR-0020](https://github.com/thanhphat2609/data-onboarding-ingestion/blob/main/docs/adr/0020-flink-verifies-and-publishes.md) (runs go through staging, `verify` and `publish`; `INGESTION_SUBMIT_MODE` and `INGESTION_RUNNER_TARGET` are gone)
 - Amends: ingestion [ADR-0011](https://github.com/thanhphat2609/data-onboarding-ingestion/blob/main/docs/adr/0011-shared-postgresql-server.md) (the shared PostgreSQL server) for prod; [ADR-0002](0002-repo-contracts.md) (what the ingestion factory reads)
 
 ## Context

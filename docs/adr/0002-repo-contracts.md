@@ -25,8 +25,7 @@ Job specs stay in data-onboarding-ingestion: its Web UI and API write them, and 
 |---|---|
 | Flink JobManager, Redpanda, Ingestion API | Docker network `data-platform`, service names `flink-jobmanager`, `redpanda`, `api` |
 | Airflow API, from the Ingestion API | `data-platform`: `airflow:8080` in non-prod, `airflow-api-server:8080` in prod |
-| Flink example JARs | Volume `ingestion-flink-examples`, created by the ingestion stack |
-| Resolved job specs | `infrastructure/non-prod/data/runs` of the ingestion checkout (non-prod), volume `ingestion-runs` (prod) |
+| `flink-python.jar`, which `submit` uploads | Volume `ingestion-flink-examples`, created by the ingestion stack |
 
 **Pools follow the connection files on their own.** `scripts/pool_sync_loop.sh` compares the rendered pools every minute and imports changes. data-onboarding-ingestion never calls into this stack for that; its "pipelines only" deploy just moves its checkout.
 

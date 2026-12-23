@@ -4,9 +4,10 @@ Every ``pipelines/jobs/<name>.yaml`` becomes the DAG ``ingest__<name>``; reading
 ``common/ingestion_jobs.py``, talking to Flink is ``common/flink_rest.py``, and this module only builds the DAGs.
 An invalid file is skipped and logged, and every other DAG keeps loading (ingestion ADR-0002 lists what is read).
 
-Tasks: ``validate -> submit -> wait``. ``submit`` starts the PyFlink runner of data-onboarding-ingestion (ADR-0010) on
-the session cluster; it copies the job's query to Parquet at the sink's table path. Preflight, verify and publish (with
-the table Asset) arrive in Phase 5.
+Tasks: ``validate -> submit -> wait -> verify -> publish`` (ingestion ADR-0020). Flink does the work: ``submit``
+starts the PyFlink runner of data-onboarding-ingestion, which counts the source and copies the job's query to a staging
+folder; ``verify`` compares that count with the rows Flink wrote; ``publish`` has the runner move the folder to the
+table path and emits the table Asset. Airflow itself never opens the source or the lake.
 
 API jobs (source templates with ``fetch: rest_api``, ingestion ADR-0015) get a ``fetch`` task before ``submit``: it
 pages through the API and lands the records on Redpanda, and ``submit`` gets the run's topic offsets. ``fetch`` uses the
@@ -25,7 +26,7 @@ import pendulum
 from airflow.sdk import DAG, Param, get_current_context, task
 from common.assets import ingestion_asset
 from common.duration import parse_duration
-from common.flink_rest import submit_run, wait_for_job
+from common.flink_rest import attempt_id, row_counts, submit_load, submit_publish, wait_for_job
 from common.ingestion_jobs import (
     DEFAULT_TIMEOUT,
     FETCHERS,
@@ -34,8 +35,8 @@ from common.ingestion_jobs import (
     load_job,
     load_jobs,
 )
-from common.lake_rows import report_run
 from common.platform import START_DATE, TIMEZONE
+from common.row_check import check_rows
 
 log = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ YAML file (or the job in the Web UI), not this DAG.
 | Connection | `{job["connection"]}` ({jf.connection["template"]}) |
 | Destination | `{jf.sink_uri}` ({job["sink"]["template"]}), partitioned by `ingest_date` |
 | Schedule | `{job.get("schedule") or "manual only"}` ({TIMEZONE}) |
-| Tasks | {"validate → fetch → submit → wait" if jf.fetcher else "validate → submit → wait"} |
+| Tasks | validate → {"fetch → " if jf.fetcher else ""}submit → wait → verify → publish |
 | Fetch | {f"`{jf.fetcher}`: {FETCHERS[jf.fetcher]}" if jf.fetcher else "none: Flink reads the source directly"} |
 
 ```sql
@@ -74,9 +75,9 @@ YAML file (or the job in the Web UI), not this DAG.
 
 
 def build_dag(jf: JobFile) -> DAG:
-    """The DAG ``ingest__<name>`` of one job: validate, optional fetch, submit, wait.
+    """The DAG ``ingest__<name>`` of one job: validate, optional fetch, submit, wait, verify, publish.
 
-    One active run at a time, no retries (a retry restarts the whole run in Phase 5), tasks drawn from the pool
+    One active run at a time, no retries except for publish (which can be repeated safely), tasks drawn from the pool
     ``conn__<connection>``, and an ``ingest_date`` parameter for backfills.
     """
     job = jf.job
@@ -106,7 +107,6 @@ def build_dag(jf: JobFile) -> DAG:
                 description="Partition to load (YYYY-MM-DD). Empty: the run's logical date. Past dates backfill.",
             )
         },
-        # Retries restart the whole run in Phase 5, never a single step; tasks do not retry on their own.
         default_args={"owner": job["owner"], "pool": f"conn__{job['connection']}", "retries": 0},
     ) as dag:
 
@@ -133,29 +133,44 @@ def build_dag(jf: JobFile) -> DAG:
             return {**run, "landing": result.as_dict()}
 
         @task
-        def submit(run: dict[str, Any]) -> str:
-            """Starts the Flink job of this run (the runner) and returns its id."""
+        def submit(run: dict[str, Any]) -> dict[str, Any]:
+            """Starts the Flink job that loads this run into its staging folder."""
             if "landing" in run:
                 # The runner reads exactly this range as the table `landing` (landing_table_sql).
                 log.info("Landed: %s", run["landing"])
-            run_id = get_current_context()["dag_run"].run_id
-            return submit_run(jf.path.name, run_id, run["ingest_date"], run["parallelism"])
+            context = get_current_context()
+            run_id = attempt_id(context["dag_run"].run_id, context["ti"].try_number)
+            flink_job_id = submit_load(jf.path.name, run_id, run["ingest_date"], run["parallelism"])
+            return {"ingest_date": run["ingest_date"], "run_id": run_id, "flink_job_id": flink_job_id}
+
+        @task(execution_timeout=timeout + timedelta(minutes=5))
+        def wait(load: dict[str, Any]) -> dict[str, Any]:
+            """Follows the Flink job until it ends (cancelled after runtime.timeout)."""
+            wait_for_job(load["flink_job_id"], timeout)
+            return load
+
+        @task
+        def verify(load: dict[str, Any]) -> dict[str, Any]:
+            """Fails the run, before the table is touched, when the rows written don't match the source."""
+            expected, written = row_counts(load["flink_job_id"])
+            log.info(check_rows(expected, written, load_job(jf.path).job.get("verify", {})))
+            return {**load, "expected_rows": expected, "rows": written}
 
         # The last task publishes the table Asset that transformation DAGs are scheduled on (ADR-0004).
-        @task(execution_timeout=timeout + timedelta(minutes=5), outlets=[ingestion_asset(jf.name)])
-        def wait(flink_job_id: str, run: dict[str, Any]) -> dict[str, Any]:
-            """Follows the Flink job until it ends (cancelled after runtime.timeout), then reports the rows it wrote.
-
-            The report is one log line: "Ingestion run for <date> with <n> Rows for table: <table> at <path>". A count
-            that can't be made is logged with its reason and doesn't fail the run.
-            """
-            state = wait_for_job(flink_job_id, timeout)
-            report = report_run(run["ingest_date"], jf.sink_uri, jf.job["sink"]["params"]["path"])
-            return {"state": state, **report}
+        @task(outlets=[ingestion_asset(jf.name)], retries=2, retry_delay=timedelta(seconds=30))
+        def publish(load: dict[str, Any]) -> dict[str, Any]:
+            """Replaces the table's partition with the verified one."""
+            submit_publish(jf.path.name, load["run_id"], load["ingest_date"], load["rows"])
+            table = job["sink"]["params"]["path"].strip("/").rsplit("/", 1)[-1]
+            path = f"{jf.sink_uri.rstrip('/')}/ingest_date={load['ingest_date']}"
+            log.info(
+                "Ingestion run for %s with %d Rows for table: %s at %s", load["ingest_date"], load["rows"], table, path
+            )
+            return {**load, "path": path}
 
         run = validate()
         # The source template decides: `fetch: rest_api` adds the fetch task (ingestion ADR-0015).
-        wait(submit(fetch(run) if jf.fetcher else run), run)
+        publish(verify(wait(submit(fetch(run) if jf.fetcher else run))))
 
     return dag
 
