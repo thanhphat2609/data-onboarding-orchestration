@@ -16,10 +16,9 @@ connection_params:
   trust_server_certificate: { type: bool, default: false, description: "Only for test servers with self-signed certificates" }
 
 read_params:
-  fetch_size:       { type: int, default: 10000, min: 100, max: 100000 }
-  partition_column: { type: string, description: "Numeric or date output column used to split the read" }
-  partition_num:    { type: int, default: 4, min: 1, max: 32 }
-  snapshot_column:  { type: string, description: "Adds <column> <= run_ts" }
+  fetch_size:       { type: int, default: 10000, min: 100, max: 100000, description: "Rows per round trip to the database" }
+  partition_column: { type: string, description: "Numeric or date column, without NULLs, used to split the read" }
+  partition_num:    { type: int, default: 4, min: 1, max: 32, description: "Ranges read at the same time, one database connection each; needs a partition column" }
 
 preflight:
   preview: "SELECT TOP ({{ limit }}) * FROM ({{ query }}) AS q"

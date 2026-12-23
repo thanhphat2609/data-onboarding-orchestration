@@ -49,7 +49,7 @@
       "properties": {
         "parallelism": { "type": "integer", "minimum": 1, "maximum": 64 },
         "timeout": { "$ref": "#/definitions/duration", "default": "2h" },
-        "retries": { "type": "integer", "minimum": 0, "maximum": 5, "default": 1 }
+        "retries": { "type": "integer", "minimum": 0, "maximum": 5, "description": "Not applied yet" }
       }
     },
     "schedule": {

@@ -16,10 +16,9 @@ connection_params:
   ssl_mode: { type: enum, values: [DISABLED, PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY], default: PREFERRED, description: "REQUIRED or stricter for servers outside the platform network (Azure needs REQUIRED)" }
 
 read_params:
-  fetch_size:       { type: int, default: 10000, min: 100, max: 100000 }
-  partition_column: { type: string, description: "Numeric or date output column used to split the read" }
-  partition_num:    { type: int, default: 4, min: 1, max: 32 }
-  snapshot_column:  { type: string, description: "Adds <column> <= run_ts" }
+  fetch_size:       { type: int, default: 10000, min: 100, max: 100000, description: "Rows per round trip to the database" }
+  partition_column: { type: string, description: "Numeric or date column, without NULLs, used to split the read" }
+  partition_num:    { type: int, default: 4, min: 1, max: 32, description: "Ranges read at the same time, one database connection each; needs a partition column" }
 
 preflight:
   preview: "SELECT * FROM ({{ query }}) AS q LIMIT {{ limit }}"
